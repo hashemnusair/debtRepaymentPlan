@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, CheckCircle, Circle, ArrowDown, Heart } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Calendar, Clock, CheckCircle, ArrowDown, Heart } from 'lucide-react';
 
 interface PaymentEvent {
   id: string;
@@ -8,10 +8,15 @@ interface PaymentEvent {
   amount: number;
   type: 'payment' | 'loan' | 'completed';
   details?: string[];
+  countsTowardTotals?: boolean;
 }
 
 function App() {
   const [currentTime, setCurrentTime] = useState(new Date());
+  const currentTimeRef = useRef(currentTime);
+  const timelineContainerRef = useRef<HTMLDivElement | null>(null);
+  const dotRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [todayPosition, setTodayPosition] = useState<number | null>(null);
   
   useEffect(() => {
     const timer = setInterval(() => {
@@ -21,13 +26,14 @@ function App() {
     return () => clearInterval(timer);
   }, []);
 
-  const events: PaymentEvent[] = [
+  const events: PaymentEvent[] = useMemo(() => [
     {
       id: 'today',
       date: new Date('2025-09-12'),
       description: 'Initial Settlements',
       amount: 250,
       type: 'completed',
+      countsTowardTotals: false,
       details: [
         'Pay Noor: 300 JODs',
         'Pay Dina: 2,000 JODs',
@@ -92,19 +98,25 @@ function App() {
       amount: 1000,
       type: 'payment'
     }
-  ];
+  ], []);
 
   const totalDebt = 11000;
-  const paidAmount = 0;
-  const remainingAmount = totalDebt - paidAmount;
-  const progressPercentage = (paidAmount / totalDebt) * 100;
+  const paidAmount = events.reduce((sum, event) => {
+    if (
+      (event.type === 'payment' || event.type === 'completed') &&
+      event.date <= currentTime &&
+      event.countsTowardTotals !== false
+    ) {
+      return sum + event.amount;
+    }
+    return sum;
+  }, 0);
+  const remainingAmount = Math.max(totalDebt - paidAmount, 0);
+  const progressPercentage = totalDebt > 0 ? Math.min(100, (paidAmount / totalDebt) * 100) : 0;
 
-  const getNextPayment = () => {
-    const now = new Date();
-    return events.find(event => event.date > now && event.type === 'payment');
-  };
-
-  const nextPayment = getNextPayment();
+  const nextPayment = useMemo(() => {
+    return events.find(event => event.date > currentTime && event.type === 'payment');
+  }, [currentTime, events]);
 
   const formatDate = (date: Date) => {
     return date.toLocaleDateString('en-US', {
@@ -127,8 +139,8 @@ function App() {
 
   const getTimeUntilNext = () => {
     if (!nextPayment) return null;
-    
-    const now = new Date();
+
+    const now = currentTime;
     const timeDiff = nextPayment.date.getTime() - now.getTime();
     
     if (timeDiff <= 0) return null;
@@ -142,12 +154,78 @@ function App() {
 
   const timeUntilNext = getTimeUntilNext();
 
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  }, [currentTime]);
+
+  const updateTodayMarkerPosition = useCallback(() => {
+    const container = timelineContainerRef.current;
+    if (!container) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const positions = dotRefs.current.map(dot => {
+      if (!dot) return null;
+      const rect = dot.getBoundingClientRect();
+      return rect.top - containerRect.top + rect.height / 2;
+    });
+
+    if (!positions.length) return;
+
+    const now = currentTimeRef.current;
+    let previousIndex = -1;
+    let nextIndex = -1;
+
+    events.forEach((event, index) => {
+      if (event.date <= now) {
+        previousIndex = index;
+      }
+      if (event.date > now && nextIndex === -1) {
+        nextIndex = index;
+      }
+    });
+
+    if (previousIndex === -1) previousIndex = 0;
+    if (nextIndex === -1) nextIndex = events.length - 1;
+
+    const fallbackPosition = positions.find(pos => pos !== null) ?? 0;
+    const previousPosition = positions[previousIndex] ?? fallbackPosition;
+    const nextPosition = positions[nextIndex] ?? previousPosition;
+
+    let computedTop = previousPosition;
+
+    if (previousIndex !== nextIndex) {
+      const previousTime = events[previousIndex].date.getTime();
+      const nextTime = events[nextIndex].date.getTime();
+      const elapsed = now.getTime() - previousTime;
+      const totalInterval = nextTime - previousTime;
+      const ratio = totalInterval > 0 ? Math.min(Math.max(elapsed / totalInterval, 0), 1) : 0;
+      computedTop = previousPosition + (nextPosition - previousPosition) * ratio;
+    }
+
+    const containerHeight = containerRect.height;
+    const clampedTop = Math.min(Math.max(computedTop, 0), containerHeight);
+
+    setTodayPosition(clampedTop);
+  }, [events]);
+
+  useEffect(() => {
+    updateTodayMarkerPosition();
+  }, [updateTodayMarkerPosition, currentTime]);
+
+  useEffect(() => {
+    const handleResize = () => updateTodayMarkerPosition();
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [updateTodayMarkerPosition]);
+
   const isEventPassed = (eventDate: Date) => {
     return eventDate <= currentTime;
   };
 
   const isEventToday = (eventDate: Date) => {
-    const today = new Date();
+    const today = currentTime;
     return eventDate.toDateString() === today.toDateString();
   };
 
@@ -276,25 +354,25 @@ function App() {
         <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 mb-6">
           <div className="text-center mb-6">
             <div className="text-3xl font-bold text-gray-900 mb-1">
-              {((paidAmount / totalDebt) * 100).toFixed(1)}%
+              {progressPercentage.toFixed(1)}%
             </div>
             <div className="text-sm text-gray-600">Complete</div>
           </div>
-          
+
           <div className="w-full bg-gray-200 rounded-full h-3 mb-4">
-            <div 
+            <div
               className="bg-gradient-to-r from-green-500 to-blue-500 h-3 rounded-full transition-all duration-1000 ease-out"
               style={{ width: `${progressPercentage}%` }}
             ></div>
           </div>
-          
+
           <div className="grid grid-cols-2 gap-4 text-center">
             <div>
-              <div className="text-lg font-semibold text-gray-600">0 JOD</div>
+              <div className="text-lg font-semibold text-gray-600">{paidAmount.toLocaleString()} JOD</div>
               <div className="text-xs text-gray-500">Paid</div>
             </div>
             <div>
-              <div className="text-lg font-semibold text-orange-600">11,000 JOD</div>
+              <div className="text-lg font-semibold text-orange-600">{remainingAmount.toLocaleString()} JOD</div>
               <div className="text-xs text-gray-500">Remaining</div>
             </div>
           </div>
@@ -329,14 +407,15 @@ function App() {
 
       {/* Timeline */}
       <div className="max-w-md lg:max-w-2xl xl:max-w-4xl mx-auto px-6 pb-12">
-        <div className="relative">
+        <div className="relative" ref={timelineContainerRef}>
           {/* Timeline Line */}
           <div className="absolute left-6 lg:left-8 top-0 bottom-0 w-0.5 bg-gradient-to-b from-green-500 via-blue-500 to-gray-300"></div>
-          
+
           {/* Current Date Indicator */}
-          <div className="absolute left-6 lg:left-8 z-0 pointer-events-none select-none" style={{
-            top: `${Math.min(95, Math.max(5, ((currentTime.getTime() - events[0].date.getTime()) / (events[events.length - 1].date.getTime() - events[0].date.getTime())) * 100))}%`
-          }}>
+          <div
+            className="absolute left-6 lg:left-8 z-0 pointer-events-none select-none"
+            style={{ top: todayPosition !== null ? `${todayPosition}px` : 0 }}
+          >
             <div className="relative flex items-center">
               <div className="absolute -left-14 md:-left-16 inline-flex bg-red-100 text-red-700 px-2 py-0.5 rounded-full text-[10px] font-medium shadow-sm border border-red-200 uppercase tracking-wide">
                 Today
@@ -344,22 +423,27 @@ function App() {
               <div className="w-3 h-3 bg-red-500 rounded-full border-2 border-white shadow"></div>
             </div>
           </div>
-          
+
           {events.map((event, index) => {
             const isPassed = isEventPassed(event.date);
             const isToday = isEventToday(event.date);
-            
+
             return (
               <div key={event.id} className="relative flex items-start mb-8">
                 {/* Timeline Dot */}
                 <div className="flex-shrink-0 w-12 lg:w-16 flex justify-center">
-                  <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                    isPassed 
-                      ? 'bg-green-500 border-green-500' 
+                  <div
+                    ref={el => {
+                      dotRefs.current[index] = el;
+                    }}
+                    className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                    isPassed
+                      ? 'bg-green-500 border-green-500'
                       : isToday
                       ? 'bg-blue-500 border-blue-500 animate-pulse'
                       : 'bg-white border-gray-300'
-                  }`}>
+                  }`}
+                  >
                     {isPassed && <CheckCircle className="w-2 h-2 text-white" />}
                   </div>
                 </div>
