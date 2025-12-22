@@ -9,6 +9,7 @@ interface PaymentEvent {
   type: 'payment' | 'loan' | 'completed';
   details?: string[];
   countsTowardTotals?: boolean;
+  isPaid?: boolean;
 }
 
 function App() {
@@ -33,6 +34,7 @@ function App() {
       description: 'Initial Settlements',
       amount: 250,
       type: 'completed',
+      isPaid: true,
       countsTowardTotals: false,
       details: [
         'Pay Noor: 300 JODs',
@@ -47,56 +49,64 @@ function App() {
       date: new Date('2025-10-12'),
       description: 'Monthly Payment',
       amount: 1750,
-      type: 'payment'
+      type: 'payment',
+      isPaid: true
     },
     {
       id: 'nov',
       date: new Date('2025-11-12'),
       description: 'Monthly Payment',
       amount: 1750,
-      type: 'payment'
+      type: 'payment',
+      isPaid: false
     },
     {
       id: 'dec',
       date: new Date('2025-12-12'),
       description: 'Monthly Payment',
       amount: 1750,
-      type: 'payment'
+      type: 'payment',
+      isPaid: false
     },
     {
       id: 'jan',
       date: new Date('2026-01-12'),
       description: 'Monthly Payment',
       amount: 1750,
-      type: 'payment'
+      type: 'payment',
+      isPaid: false
     },
     {
       id: 'feb',
       date: new Date('2026-02-12'),
       description: 'Monthly Payment',
       amount: 1000,
-      type: 'payment'
+      type: 'payment',
+      isPaid: false
     },
     {
       id: 'mar',
       date: new Date('2026-03-12'),
       description: 'Monthly Payment',
       amount: 1000,
-      type: 'payment'
+      type: 'payment',
+      isPaid: false
     },
     {
       id: 'apr',
       date: new Date('2026-04-12'),
       description: 'Monthly Payment',
       amount: 1000,
-      type: 'payment'
+      type: 'payment',
+      isPaid: false
     },
     {
       id: 'may',
       date: new Date('2026-05-12'),
       description: 'Final Payment',
       amount: 1000,
-      type: 'payment'
+      type: 'payment',
+      isPaid: false
     }
   ], []);
 
@@ -104,7 +114,7 @@ function App() {
   const paidAmount = events.reduce((sum, event) => {
     if (
       (event.type === 'payment' || event.type === 'completed') &&
-      event.date <= currentTime &&
+      event.isPaid &&
       event.countsTowardTotals !== false
     ) {
       return sum + event.amount;
@@ -427,6 +437,8 @@ function App() {
           {events.map((event, index) => {
             const isPassed = isEventPassed(event.date);
             const isToday = isEventToday(event.date);
+            const isPaid = Boolean(event.isPaid);
+            const isOverdue = isPassed && !isPaid && event.type === 'payment';
 
             return (
               <div key={event.id} className="relative flex items-start mb-8">
@@ -437,23 +449,27 @@ function App() {
                       dotRefs.current[index] = el;
                     }}
                     className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                    isPassed
+                    isPaid
                       ? 'bg-green-500 border-green-500'
+                      : isOverdue
+                      ? 'bg-orange-100 border-orange-300'
                       : isToday
                       ? 'bg-blue-500 border-blue-500 animate-pulse'
                       : 'bg-white border-gray-300'
                   }`}
                   >
-                    {isPassed && <CheckCircle className="w-2 h-2 text-white" />}
+                    {isPaid && <CheckCircle className="w-2 h-2 text-white" />}
                   </div>
                 </div>
-                
+
                 {/* Event Card */}
                 <div className={`flex-1 ml-4 lg:ml-6 bg-white rounded-2xl shadow-sm border transition-all duration-300 ${
-                  isToday 
-                    ? 'border-blue-300 shadow-lg scale-105' 
-                    : isPassed
+                  isToday
+                    ? 'border-blue-300 shadow-lg scale-105'
+                    : isPaid
                     ? 'border-green-200'
+                    : isOverdue
+                    ? 'border-orange-200'
                     : 'border-gray-200'
                 }`}>
                   <div className="p-5 lg:p-6">
@@ -481,9 +497,23 @@ function App() {
                       </div>
                     )}
                     
-                    {isToday && (
-                      <div className="mt-3 px-3 py-1 bg-blue-100 text-blue-700 text-xs lg:text-sm rounded-full inline-block">
-                        Today
+                    {(isToday || isPaid || isOverdue) && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {isToday && (
+                          <div className="px-3 py-1 bg-blue-100 text-blue-700 text-xs lg:text-sm rounded-full inline-block">
+                            Today
+                          </div>
+                        )}
+                        {isPaid && (
+                          <div className="px-3 py-1 bg-green-100 text-green-700 text-xs lg:text-sm rounded-full inline-block">
+                            Paid
+                          </div>
+                        )}
+                        {isOverdue && (
+                          <div className="px-3 py-1 bg-orange-100 text-orange-700 text-xs lg:text-sm rounded-full inline-block">
+                            Overdue — not paid yet
+                          </div>
+                        )}
                       </div>
                     )}
 
